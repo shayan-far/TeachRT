@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TeachRT · Library</title>
+  <script>if(new URLSearchParams(location.search).get('lesson'))location.replace('/lesson.html'+location.search);try{document.documentElement.dataset.theme=localStorage.getItem('trt-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+  <link rel="stylesheet" href="/style.css?v=5">
+</head>
+<body>
+  <main class="page">
+    <div class="home-top">
+      <section class="hero">
+        <h1>Lesson library</h1>
+        <p>Pick a lesson to begin. TeachRT calibrates to your baseline for ten seconds, then offers an alternative explanation when a passage isn't landing.</p>
+      </section>
+      <a class="corner-link" href="/tech.html">Understand the tech <span aria-hidden="true">→</span></a>
+    </div>
+    <div id="grid" class="grid"></div>
+  </main>
+  <script src="/common.js?v=5"></script>
+  <script>
+    (async () => {
+      const { el, icon } = TRT;
+      const { lessons } = await TRT.nav({ active: 'library' });
+      const grid = TRT.$('#grid');
+      if (!lessons.length) {
+        grid.append(el('div', 'card empty', 'No lessons found. Add a lesson .json file to lessons/ and restart the server.'));
+        return;
+      }
+      lessons.forEach((l) => {
+        const level = l.difficulty === null ? null : Math.max(1, Math.round(l.difficulty * 5));
+        const diff = level ? el('span', { class: 'diff', title: `Difficulty ${level}/5` },
+          [1, 2, 3, 4, 5].map((k) => el('i', k <= level ? 'on' : ''))) : null;
+        const card = el('a', { class: 'card lesson-card', href: `/lesson.html?lesson=${encodeURIComponent(l.id)}` },
+          l.subject ? el('span', 'eyebrow', l.subject) : null,
+          el('h2', null, l.title),
+          el('p', null, l.description),
+          el('div', 'chips', l.tags.map((t) => el('span', 'chip', t))),
+          el('div', 'meta',
+            el('span', null, `${l.segments} parts`), el('span', null, `~${l.minutes} min`),
+            l.quizzes ? el('span', null, `${l.quizzes} checks`) : null, diff),
+          el('span', 'go', icon('arrow')));
+        grid.append(card);
+      });
+    })();
+  </script>
+</body>
+</html>

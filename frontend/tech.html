@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TeachRT · Understand the tech</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('trt-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css?v=5">
+</head>
+<body>
+  <main class="page doc-page">
+    <div class="doc-head">
+      <div>
+        <a class="back-link small" href="/">← Back to library</a>
+        <h1>How TeachRT works</h1>
+        <p class="muted">TeachRT estimates cognitive state every 0.5 s from a sliding 2 s EEG window, logs bounded-error session traces with RTTraceLog, and passes fixed-size learner context from Concept Delta Memory when generating alternative explanations.</p>
+      </div>
+    </div>
+
+    <section class="card arch-card" aria-label="System architecture">
+      <div class="panel-head">
+        <h3>Real-time pipeline</h3>
+        <span class="spacer"></span>
+        <span class="tiny muted">Raw EEG stays in memory and is never persisted</span>
+      </div>
+      <div class="arch-wrap">
+        <svg class="arch-svg" viewBox="0 0 920 310" role="img" aria-label="TeachRT real-time pipeline diagram">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1 L 9 5 L 1 9 z" class="arch-arrow-head"/>
+            </marker>
+          </defs>
+
+          <!-- Top row: signal ingestion & estimation -->
+          <rect x="20" y="28" width="160" height="72" rx="8" class="arch-box"/>
+          <text x="100" y="57" text-anchor="middle" class="arch-title">EEG / Sim Source</text>
+          <text x="100" y="78" text-anchor="middle" class="arch-sub">8 ch · 250 Hz uV</text>
+
+          <line x1="180" y1="64" x2="224" y2="64" class="arch-line" marker-end="url(#arr)"/>
+
+          <rect x="230" y="28" width="176" height="72" rx="8" class="arch-box"/>
+          <text x="318" y="57" text-anchor="middle" class="arch-title">Window &amp; FFT</text>
+          <text x="318" y="78" text-anchor="middle" class="arch-sub">2 s win · 5 band features</text>
+
+          <line x1="406" y1="64" x2="450" y2="64" class="arch-line" marker-end="url(#arr)"/>
+
+          <rect x="456" y="28" width="194" height="72" rx="8" class="arch-box arch-box-accent"/>
+          <text x="553" y="57" text-anchor="middle" class="arch-title">State Estimator</text>
+          <text x="553" y="78" text-anchor="middle" class="arch-sub">10 s z-calib · confused / aha</text>
+
+          <line x1="650" y1="64" x2="704" y2="64" class="arch-line" marker-end="url(#arr)"/>
+
+          <rect x="710" y="28" width="190" height="72" rx="8" class="arch-box"/>
+          <text x="805" y="57" text-anchor="middle" class="arch-title">Adaptation Policy</text>
+          <text x="805" y="78" text-anchor="middle" class="arch-sub">4 s sustain · 25 s cooldown</text>
+
+          <!-- Branches down from Estimator & Policy -->
+          <path d="M 505 100 L 505 144 L 160 144 L 160 184" class="arch-line" fill="none" marker-end="url(#arr)"/>
+          <path d="M 553 100 L 553 184" class="arch-line" fill="none" marker-end="url(#arr)"/>
+          <line x1="805" y1="100" x2="805" y2="184" class="arch-line" marker-end="url(#arr)"/>
+
+          <!-- Bottom row: persistence, memory, explainer -->
+          <rect x="20" y="190" width="280" height="92" rx="8" class="arch-box"/>
+          <text x="160" y="220" text-anchor="middle" class="arch-title">RTTraceLog</text>
+          <text x="160" y="241" text-anchor="middle" class="arch-sub">4-tier JSONL · swinging-door keyframes</text>
+          <text x="160" y="261" text-anchor="middle" class="arch-sub">Feeds instructor analytics &amp; timelines</text>
+
+          <rect x="348" y="190" width="284" height="92" rx="8" class="arch-box arch-box-violet"/>
+          <text x="490" y="220" text-anchor="middle" class="arch-title">Concept Delta Memory</text>
+          <text x="490" y="241" text-anchor="middle" class="arch-sub">Fixed K = 6 prototypes / channel</text>
+          <text x="490" y="261" text-anchor="middle" class="arch-sub">Compact O(K) context per student</text>
+
+          <line x1="632" y1="236" x2="684" y2="236" class="arch-line" marker-end="url(#arr)"/>
+
+          <rect x="690" y="190" width="210" height="92" rx="8" class="arch-box arch-box-accent"/>
+          <text x="795" y="220" text-anchor="middle" class="arch-title">Explainer &amp; Client</text>
+          <text x="795" y="241" text-anchor="middle" class="arch-sub">Gemini -> authored -> fallback</text>
+          <text x="795" y="261" text-anchor="middle" class="arch-sub">Streamed over WebSocket</text>
+        </svg>
+      </div>
+      <div class="doc-jumps">
+        <span class="tiny muted">Technical notes:</span>
+        <a class="doc-jump" href="#rttracelog">RTTraceLog</a> <a class="doc-jump" href="#concept-delta-memory">Concept Delta Memory</a>
+      </div>
+    </section>
+
+    <article class="card doc-article" aria-labelledby="rttracelog">
+      <div class="doc-source">Source: <code>docs/RTTRACELOG.md</code></div>
+      <h2 id="rttracelog">RTTraceLog</h2>
+      <p>RTTraceLog is TeachRT&#x27;s session log format. It records every discrete learning event alongside a bounded-error representation of the continuous estimator signal in a single append-only JSONL file, typically using 150-250 KB per hour instead of ~29 MB of raw EEG.</p>
+      <h3 id="rttracelog-why-a-tiered-log">Why a tiered log</h3>
+      <p>A session generates three streams at very different rates:</p>
+      <div class="doc-table-wrap"><table class="doc-table"><thead><tr><th>Stream</th><th>Rate</th><th>1-hour volume</th></tr></thead><tbody><tr><td>Raw EEG (8 channels, 250 Hz, float32)</td><td>2,000 samples/s</td><td>~29 MB</td></tr><tr><td>Estimator output (confidence + 5 z-features)</td><td>2 Hz</td><td>~0.7 MB as JSON</td></tr><tr><td>Discrete events (confusion onset, aha, help offered, quiz)</td><td>a few per minute</td><td>a few KB</td></tr></tbody></table></div>
+      <p>Raw EEG is never written to disk. Logging only discrete events loses the shape of the session, such as how long confusion built up or how close a learner came to the threshold. Logging every 2 Hz tick grows linearly and wastes space during steady states.</p>
+      <h3 id="rttracelog-four-tiers-in-one-append-only-file">Four tiers in one append-only file</h3>
+      <p>Each session writes to <code>data/logs/&lt;lesson&gt;/&lt;session&gt;.jsonl</code>, one JSON object per line, so files can be tailed live and remain readable if a process exits mid-session.</p>
+      <div class="doc-table-wrap"><table class="doc-table"><thead><tr><th>Tier</th><th>Record</th><th>Contents</th><th>Drop policy</th></tr></thead><tbody><tr><td>1</td><td><code>ev</code>, <code>st</code></td><td>Discrete events and debounced state transitions with exact feature snapshots</td><td>Never dropped</td></tr><tr><td>2</td><td><code>ep</code></td><td>Confusion episodes: onset, merged relapses, peak confidence, mean features, interventions, outcome</td><td>Never dropped</td></tr><tr><td>3</td><td><code>seg</code></td><td>Segment visit summaries: dwell time, state time shares, event counts</td><td>Never dropped</td></tr><tr><td>4</td><td><code>kf</code></td><td>Keyframes of the 6-channel estimator curve compressed with a bounded-error filter</td><td>Tolerance widens under budget pressure</td></tr></tbody></table></div>
+      <p>Files begin with a header (<code>hdr</code>) and end with a footer (<code>ftr</code>) carrying compression totals.</p>
+      <h4 id="rttracelog-1-debounced-state-transitions">1. Debounced state transitions</h4>
+      <p>Near the <code>0.65</code> threshold, the estimator can flicker between <code>engaged</code> and <code>confused</code>. A transition is only recorded once a state holds for <code>1 s</code> (<code>3 s</code> for <code>bored</code>). <code>aha</code> is instantaneous and emitted immediately, so a <code>0.5 s</code> spike is ignored rather than creating false transitions.</p>
+      <h4 id="rttracelog-2-confusion-episodes-and-relapse-merging">2. Confusion episodes and relapse merging</h4>
+      <p>If confusion drops and returns within <code>15 s</code> on the same segment, it merges into the active episode (<code>relapses += 1</code>) instead of starting a new one. After confusion ends, the tracker waits up to <code>15 s</code> to classify the outcome:</p>
+      <ul class="doc-list"><li><code>aha</code>: an insight occurred (and <code>helped_by</code> records the accepted explanation modality, if any)</li><li><code>faded</code>: confusion cleared without an insight event</li><li><code>moved_on</code>: the learner advanced to another segment while still confused</li><li><code>session_end</code>: the session ended before resolution</li></ul>
+      <h4 id="rttracelog-3-multi-channel-swinging-door-keyframes">3. Multi-channel swinging-door keyframes</h4>
+      <p>The continuous stream (confidence plus 5 z-scored EEG features) is compressed as a 6-element vector using a strict swinging-door filter:</p>
+      <ul class="doc-list"><li>Hold an anchor (the last emitted keyframe). For each channel, maintain the narrowest slope interval <code>[lo, up]</code> from the anchor that stays within tolerance of every point seen since.</li><li>Accept a new point if its slope from the anchor falls inside <code>[lo, up]</code> on every channel. Otherwise, emit the previous point as a new keyframe and anchor.</li></ul>
+      <p>Linear interpolation between consecutive keyframes reproduces every dropped tick within its per-channel tolerance. <code>tests/test_trace_memory.py::test_swinging_door_error_bound</code> verifies this bound across 2,000 noisy samples.</p>
+      <p>Two adjustments are specific to TeachRT:</p>
+      <ul class="doc-list"><li><strong>Decision-aware tolerance:</strong> confidence tolerance is tightened to <code>+/-0.04</code> near the <code>0.65</code> confusion threshold and relaxed up to <code>+/-0.12</code> far away from it, concentrating precision where state transitions happen.</li><li><strong>Trend vs. snapshot:</strong> keyframes compress an EMA-smoothed feature curve (<code>alpha = 0.35</code>), while <code>st</code> transitions log exact unsmoothed feature values and reset the filter anchor.</li></ul>
+      <h4 id="rttracelog-4-per-session-byte-budget">4. Per-session byte budget</h4>
+      <p>Each session has a configurable cap (<code>LOG_BUDGET_BYTES</code>, default <code>2 MB</code>). As the file grows, keyframe tolerances scale back automatically:</p>
+      <div class="doc-table-wrap"><table class="doc-table"><thead><tr><th>Budget used</th><th>Keyframe tolerance</th></tr></thead><tbody><tr><td>&lt; 50%</td><td>x1</td></tr><tr><td>50%</td><td>x2</td></tr><tr><td>70%</td><td>x4</td></tr><tr><td>85%</td><td>x8</td></tr><tr><td>95%</td><td>keyframes disabled</td></tr></tbody></table></div>
+      <p>Tiers 1-3 are retained regardless of budget (above 120%, only low-priority <code>behavior</code> pings are skipped). Every step change writes a <code>budget</code> record so downstream readers know where curve resolution changed.</p>
+      <h3 id="rttracelog-measured-footprint">Measured footprint</h3>
+      <p>On ~4-minute simulated sessions generated by <code>scripts/seed_demo.py</code>:</p>
+      <ul class="doc-list"><li>5-10 estimator ticks per stored keyframe</li><li>7-15 KB per session (~150-250 KB per hour)</li><li>Full retention of confusion onsets, insights, interventions, and quiz responses</li></ul>
+      <h3 id="rttracelog-incremental-reading">Incremental reading</h3>
+      <p><code>backend/store.py</code> parses log files lazily and caches them by <code>(mtime_ns, size)</code>. The instructor view polls <code>/api/version/&lt;lesson&gt;</code> every <code>3 s</code> and only re-parses files that changed. Session timelines are reconstructed directly from <code>kf</code> and <code>st</code> records.</p>
+      <h3 id="rttracelog-record-schema">Record schema</h3>
+      <pre class="doc-code"><code class="lang-text">hdr     {v, t0, budget, channels, tol, session, user, lesson, mode}
+ev      {ts, seg, kind, ...}         kind: calibrated, segment_enter, confusion_onset, aha, bored_onset,
+                                           intervention, explanation, intervention_response, quiz, behavior,
+                                           recap, sim_force, lesson_complete
+st      {ts, seg, from, to, dwell, v[6]}
+kf      {ts, v[6]}                   v = [confidence, theta_f, alpha_p, eng, emg_fp, gamma_t]
+ep      {seg, start, end, dur, peak, mean_z[5], relapses, offers[], outcome, helped_by}
+seg     {seg, enter, exit, dwell, share{state: fraction}, counts{}}
+budget  {frac, tol_mult}
+ftr     {ts, reason, ticks, keyframes, transitions, events, episodes, bytes, tol_mult, kf_ratio}</code></pre>
+      <p><code>ts</code> is elapsed seconds since <code>t0</code>. Manual simulator overrides are logged as <code>sim_force</code> events.</p>
+    </article>
+    <article class="card doc-article" aria-labelledby="concept-delta-memory">
+      <div class="doc-source">Source: <code>docs/CONCEPT_DELTA_MEMORY.md</code></div>
+      <h2 id="concept-delta-memory">Concept Delta Memory</h2>
+      <p>Concept Delta Memory (CDM) is a fixed-size per-learner state model (<code>backend/memory.py</code>) that supplies compact context to the explanation generator without storing or sending full session histories.</p>
+      <h3 id="concept-delta-memory-motivation">Motivation</h3>
+      <p>When TeachRT detects sustained confusion on a segment, it asks an LLM for an alternative explanation. Including a student&#x27;s prior struggles and which explanation styles have worked before produces better framing, but concatenating raw transcripts or session logs into the prompt grows without bound, adds latency, and exposes more user data than necessary.</p>
+      <p>CDM keeps a bounded summary per student and only records the difference when a new observation adds information.</p>
+      <h3 id="concept-delta-memory-segment-fingerprints">Segment fingerprints</h3>
+      <p>When lessons load (<code>backend/lessons.py</code>), each segment receives a lightweight fingerprint with no LLM call:</p>
+      <ul class="doc-list"><li><strong>Concepts:</strong> a normalized sparse vector of its top terms (smoothed TF-IDF across the lesson, with recurring bigrams such as <code>&quot;learning rate&quot;</code> merged), or the segment&#x27;s explicit <code>concepts</code> array if authored.</li><li><strong>Traits:</strong> four <code>0-1</code> structural scores describing <em>how</em> the passage is written: math density, procedural cues, definitional language, and sentence length density.</li></ul>
+      <h3 id="concept-delta-memory-bounded-prototypes">Bounded prototypes</h3>
+      <p>For each student and signal channel (<code>confused</code>, <code>aha</code>, <code>bored</code>), CDM holds at most <code>K = 6</code> prototypes. Each prototype summarizes a cluster of related moments: top concept terms, average traits, observation count, decayed weight, recent segment references, and (for <code>aha</code>) which explanation modalities preceded it.</p>
+      <p>On every debounced confusion onset, insight, or drift event:</p>
+      <ol class="doc-list"><li><strong>Decay:</strong> multiply existing prototype weights in that channel by <code>GAMMA = 0.92</code> so recent sessions outweigh older ones.</li><li><strong>Match:</strong> compute blended similarity against each prototype (<code>0.75 * concept_cosine + 0.25 * trait_closeness</code>).</li><li><strong>Delta or reinforce:</strong> if the closest prototype is at least <code>MERGE_SIM = 0.42</code>, fold in only new or under-weighted concept terms and update traits with a running mean. Repeating the same segment with no new terms is recorded as a <code>reinforce</code> with an empty delta.</li><li><strong>Insert and compact:</strong> otherwise, add a new prototype. If the channel exceeds <code>K</code>, fuse the closest pair when their similarity is at least <code>FUSE_SIM = 0.30</code>, or evict the lowest-weight prototype.</li></ol>
+      <p>Profiles stay within a few kilobytes on disk (<code>data/profiles/&lt;student&gt;.json</code>) and persist across lessons.</p>
+      <p>CDM also tracks:</p>
+      <ul class="doc-list"><li><strong>Trait lift:</strong> how much more often confusion occurs on math-heavy, procedural, definitional, or dense passages compared to everything the learner has read.</li><li><strong>Modality outcomes:</strong> counts of offered, accepted, and insight-followed interventions for <code>rephrase</code>, <code>analogy</code>, <code>example</code>, <code>diagram</code>, and <code>quiz</code>.</li></ul>
+      <h3 id="concept-delta-memory-prompt-context-generation">Prompt context generation</h3>
+      <p>When an explanation is requested for segment <code>Y</code>, CDM ranks prototypes by <code>weight * (0.5 + similarity(Y, p))</code> and skips prototypes that only reference <code>Y</code> itself so the model sees prior context rather than an echo of the current passage. Example rendered block:</p>
+      <pre class="doc-code"><code class="lang-text">- struggled with [chain, effect, rule, depends] x1
+- struggled with [learning rate, parameter, update, controls] x1
+- struggled with [gradient, parameter, loss, changes] x1
+- had an aha on [learning rate, parameter, update] right after the analogy explanation
+- had an aha on [gradient, parameter, loss] right after the rephrase explanation
+- confusion is less likely on definition-heavy text
+- explanation styles so far: rephrase 1/1 led to aha; analogy 1/1 led to aha</code></pre>
+      <p>That block, the passage, and the modality instruction form the entire prompt. Under 300 randomized observations in <code>tests/test_trace_memory.py</code>, every channel stays at or below <code>K</code> prototypes and rendered context remains under 900 characters.</p>
+      <p>On an <code>aha</code> event, the same memory drives a short one-sentence recap shown as a toast.</p>
+      <h3 id="concept-delta-memory-design-properties">Design properties</h3>
+      <ul class="doc-list"><li><strong>Constant prompt overhead:</strong> context size is <code>O(K)</code>, independent of how many lessons a learner completes.</li><li><strong>Minimal data exposure:</strong> no transcripts, raw signals, or timestamps leave the server; only concept terms, counts, and modality outcomes are sent.</li><li><strong>Inspectable updates:</strong> every mutation returns a structured diff (<code>new</code>, <code>delta</code>, <code>reinforce</code>, <code>fused</code>, <code>evicted</code>) visible in the live debug panel and the instructor view.</li><li><strong>Cross-lesson transfer:</strong> struggles with terms like <code>&quot;gradient&quot;</code> in one lesson carry forward into later lessons such as <code>&quot;backpropagation&quot;</code>.</li></ul>
+      <h3 id="concept-delta-memory-fallback-chain">Fallback chain</h3>
+      <p><code>backend/explainer.py</code> resolves explanations in order: Gemini API -&gt; authored segment alternative for the chosen modality -&gt; static fallback message. Without an API key the app runs locally using the last two tiers, and the UI labels the source on each explanation.</p>
+      <h3 id="concept-delta-memory-parameters-backend-memory-py">Parameters (<code>backend/memory.py</code>)</h3>
+      <p><code>K</code> (6), <code>GAMMA</code> (0.92), <code>MERGE_SIM</code> (0.42), <code>FUSE_SIM</code> (0.30), <code>TOP_TERMS</code> (8).</p>
+    </article>
+  </main>
+  <script src="/common.js?v=5"></script>
+  <script>TRT.nav({ active: 'tech' });</script>
+</body>
+</html>
